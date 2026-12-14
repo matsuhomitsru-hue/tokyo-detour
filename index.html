@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101614">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>TOKYO DETOUR</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#101614;
+ color:#f2f5f2;
+ font-family:-apple-system,BlinkMacSystemFont,sans-serif;
+}
+main{
+ max-width:600px;
+ margin:auto;
+ padding:24px 18px 50px;
+}
+header{margin-bottom:24px}
+h1{
+ font-size:28px;
+ letter-spacing:2px;
+ margin:0;
+ color:#b5e8a8;
+}
+.subtitle{
+ color:#91a598;
+ font-size:13px;
+ margin-top:6px;
+ letter-spacing:2px;
+}
+#map{
+ height:230px;
+ border-radius:18px;
+ margin-bottom:24px;
+ background:#202b26;
+}
+.section{margin-bottom:24px}
+.label{
+ color:#91a598;
+ font-size:11px;
+ letter-spacing:2px;
+ margin-bottom:10px;
+}
+.panel{
+ background:#202b26;
+ border-radius:16px;
+ padding:14px;
+}
+input{
+ width:100%;
+ background:transparent;
+ color:white;
+ border:0;
+ outline:none;
+ padding:12px 4px;
+ font-size:16px;
+}
+hr{
+ border:0;
+ border-top:1px solid #39483e;
+}
+button{
+ border:0;
+ border-radius:12px;
+ padding:14px 8px;
+ font-size:14px;
+ background:#202b26;
+ color:white;
+ cursor:pointer;
+}
+button.active{
+ background:#b5e8a8;
+ color:#101614;
+ font-weight:bold;
+}
+.times{
+ display:grid;
+ grid-template-columns:repeat(4,1fr);
+ gap:8px;
+}
+.themes{
+ display:grid;
+ grid-template-columns:repeat(3,1fr);
+ gap:10px;
+}
+.themes button{
+ min-height:82px;
+ line-height:1.8;
+}
+.gps{
+ width:100%;
+ margin-top:8px;
+ color:#b5e8a8;
+}
+.primary{
+ width:100%;
+ background:#b5e8a8;
+ color:#101614;
+ font-weight:bold;
+ font-size:16px;
+ padding:18px;
+}
+#result{
+ display:none;
+ margin-top:24px;
+}
+.spot{
+ padding:14px 0;
+ border-bottom:1px solid #39483e;
+}
+.spot small{
+ display:block;
+ color:#91a598;
+ margin-top:5px;
+}
+.note{
+ color:#91a598;
+ font-size:12px;
+ line-height:1.7;
+}
+#nav{
+ display:block;
+ text-align:center;
+ background:#b5e8a8;
+ color:#101614;
+ padding:16px;
+ border-radius:12px;
+ text-decoration:none;
+ font-weight:bold;
+ margin-top:16px;
+}
+</style>
+</head>
+
+<body>
+<main>
+
+<header>
+<h1>◈ TOKYO DETOUR</h1>
+<div class="subtitle">TAKE THE SCENIC ROUTE.</div>
+</header>
+
+<div id="map"></div>
+
+<div class="section">
+<div class="label">YOUR JOURNEY</div>
+<div class="panel">
+<input id="origin" placeholder="出発地" value="中目黒">
+<hr>
+<input id="destination" placeholder="目的地" value="東京駅">
+</div>
+<button class="gps" onclick="getLocation()">
+◎ 現在地を使用
+</button>
+</div>
+
+<div class="section">
+<div class="label">DETOUR TIME</div>
+<div class="times">
+<button onclick="selectTime(this,15)">+15分</button>
+<button class="active" onclick="selectTime(this,30)">+30分</button>
+<button onclick="selectTime(this,60)">+60分</button>
+<button onclick="selectTime(this,120)">+120分</button>
+</div>
+</div>
+
+<div class="section">
+<div class="label">DRIVE STYLE</div>
+<div class="themes">
+<button onclick="selectTheme(this,'nature')">🌳<br>自然</button>
+<button class="active" onclick="selectTheme(this,'city')">🏙️<br>街並み</button>
+<button onclick="selectTheme(this,'night')">🌙<br>夜景</button>
+<button onclick="selectTheme(this,'history')">🏛️<br>名所</button>
+<button onclick="selectTheme(this,'bay')">🌊<br>湾岸</button>
+<button onclick="selectTheme(this,'random')">🧭<br>おまかせ</button>
+</div>
+</div>
+
+<button class="primary" onclick="generateRoute()">
+ドライブルートを生成 →
+</button>
+
+<div id="result" class="panel">
+<div class="label">YOUR DETOUR</div>
+<h2 id="resultTitle"></h2>
+<div id="spots"></div>
+<p class="note" id="routeNote"></p>
+<a id="nav" target="_blank" rel="noopener noreferrer">
+Google Mapsで開く ↗
+</a>
+</div>
+
+<p class="note">
+TOKYO DETOUR / Ver.0.1<br>
+東京を、いつもと違う道で。
+</p>
+
+</main>
+
+<script>
+
+let extraTime = 30;
+let selectedTheme = 'city';
+let currentPosition = null;
+
+const map = L.map('map').setView(
+ [35.6762,139.7503],12
+);
+
+L.tileLayer(
+ 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+ {
+ maxZoom:19,
+ attribution:'&copy; OpenStreetMap contributors'
+ }
+).addTo(map);
+
+const markers = L.layerGroup().addTo(map);
+
+const database = [
+ {
+ name:'旧山手通り・代官山',
+ lat:35.6487,lng:139.6994,
+ theme:['city','nature'],
+ desc:'緑とおしゃれな街並み'
+ },
+ {
+ name:'表参道',
+ lat:35.6666,lng:139.7105,
+ theme:['city','nature'],
+ desc:'ケヤキ並木と美しい建築'
+ },
+ {
+ name:'明治神宮外苑',
+ lat:35.6738,lng:139.7187,
+ theme:['nature','city'],
+ desc:'イチョウ並木と開放的な景観'
+ },
+ {
+ name:'東京タワー周辺',
+ lat:35.6586,lng:139.7454,
+ theme:['night','history','city'],
+ desc:'東京を象徴するランドマーク'
+ },
+ {
+ name:'皇居外苑',
+ lat:35.6801,lng:139.7583,
+ theme:['history','nature'],
+ desc:'歴史と広々とした景観'
+ },
+ {
+ name:'晴海通り・勝どき',
+ lat:35.6594,lng:139.7758,
+ theme:['bay','night'],
+ desc:'高層マンションと水辺の景色'
+ },
+ {
+ name:'豊洲',
+ lat:35.6547,lng:139.7955,
+ theme:['bay','city','night'],
+ desc:'近代的な湾岸の街並み'
+ },
+ {
+ name:'浅草・雷門周辺',
+ lat:35.7111,lng:139.7963,
+ theme:['history','city'],
+ desc:'東京の下町風景'
+ },
+ {
+ name:'東京スカイツリー周辺',
+ lat:35.7101,lng:139.8107,
+ theme:['night','history'],
+ desc:'東京の新しいランドマーク'
+ },
+ {
+ name:'お台場',
+ lat:35.6272,lng:139.7768,
+ theme:['bay','night'],
+ desc:'海と都心のパノラマ'
+ }
+];
+
+function selectTime(btn,time){
+ extraTime=time;
+ document.querySelectorAll('.times button')
+ .forEach(b=>b.classList.remove('active'));
+ btn.classList.add('active');
+}
+
+function selectTheme(btn,theme){
+ selectedTheme=theme;
+ document.querySelectorAll('.themes button')
+ .forEach(b=>b.classList.remove('active'));
+ btn.classList.add('active');
+}
+
+function getLocation(){
+ if(!navigator.geolocation){
+ alert('現在地取得に対応していません');
+ return;
+ }
+
+ navigator.geolocation.getCurrentPosition(
+ p=>{
+ currentPosition=[
+ p.coords.latitude,
+ p.coords.longitude
+ ];
+
+ document.getElementById('origin').value=
+ currentPosition.map(v=>v.toFixed(6)).join(',');
+
+ markers.clearLayers();
+
+ L.marker(currentPosition)
+ .addTo(markers)
+ .bindPopup('現在地')
+ .openPopup();
+
+ map.setView(currentPosition,14);
+ },
+ ()=>{
+ alert('位置情報の取得に失敗しました。設定を確認してください。');
+ },
+ {enableHighAccuracy:true,timeout:10000}
+ );
+}
+
+function generateRoute(){
+
+ const origin=document.getElementById('origin').value.trim();
+ const destination=document.getElementById('destination').value.trim();
+
+ if(!origin || !destination){
+ alert('出発地と目的地を入力してください');
+ return;
+ }
+
+ let candidates=database.filter(s=>
+ selectedTheme==='random' ||
+ s.theme.includes(selectedTheme)
+ );
+
+ const count=extraTime<=15?1:
+ extraTime<=30?2:3;
+
+ if(selectedTheme==='random'){
+ candidates=[...candidates];
+ for(let i=candidates.length-1;i>0;i--){
+ const j=Math.floor(Math.random()*(i+1));
+ [candidates[i],candidates[j]]=
+ [candidates[j],candidates[i]];
+ }
+ }
+
+ const selected=candidates.slice(0,count);
+
+ markers.clearLayers();
+
+ const points=[];
+
+ if(currentPosition &&
+ origin===currentPosition.map(v=>v.toFixed(6)).join(',')){
+ L.marker(currentPosition)
+ .addTo(markers)
+ .bindPopup('出発地');
+ points.push(currentPosition);
+ }
+
+ selected.forEach((s,i)=>{
+ const point=[s.lat,s.lng];
+ points.push(point);
+
+ L.marker(point)
+ .addTo(markers)
+ .bindPopup((i+1)+'. '+s.name);
+ });
+
+ if(points.length){
+ map.fitBounds(
+ L.latLngBounds(points),
+ {padding:[35,35],maxZoom:14}
+ );
+ }
+
+ document.getElementById('resultTitle').textContent=
+ 'おすすめ寄り道候補';
+
+ document.getElementById('spots').innerHTML=
+ selected.map((s,i)=>
+ `<div class="spot">
+ ${i+1}. ${s.name}
+ <small>${s.desc}</small>
+ </div>`
+ ).join('');
+
+ document.getElementById('routeNote').textContent=
+ '希望の遠回り時間：+'+extraTime+
+ '分。現在は試作版のため、経由地の候補のみ表示しています。実際の所要時間・道路・通行規制はGoogle Mapsで確認してください。';
+
+ const waypoints=selected.map(s=>
+ s.lat+','+s.lng
+ ).join('|');
+
+ const params=new URLSearchParams({
+ api:'1',
+ origin:origin,
+ destination:destination,
+ waypoints:waypoints,
+ travelmode:'driving'
+ });
+
+ document.getElementById('nav').href=
+ 'https://www.google.com/maps/dir/?'+params.toString();
+
+ document.getElementById('result').style.display='block';
+
+ document.getElementById('result').scrollIntoView({
+ behavior:'smooth'
+ });
+}
+
+</script>
+</body>
+</html>
